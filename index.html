@@ -41,11 +41,11 @@
         };
 
         const audios = {
-            bgm: new Audio("./music/backgroundx.wav"),
+            bgm: new Audio("./music/background.wav"),
             hit: new Audio("./music/hit.wav"),
             jump: new Audio("./music/jump.wav")
         };
-        audios.bgm.loop = false;
+        audios.bgm.loop = true;
         audios.bgm.volume = 0.4;
         audios.hit.volume = 0.6;
         audios.jump.volume = 0.6;
@@ -64,39 +64,245 @@
         images.mechanicalCat.src = "./image/机械猫.png";
         images.mechanicalMouse.src = "./image/机械鼠.png";
 
-        // ===================== 2. 定义JS类 =====================
+        // ===================== 2. 基础工具 =====================
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width;
+        const H = canvas.height;
+        const GROUND_Y = 205;
+
+        const rand = (a, b) => a + Math.random() * (b - a);
+        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+        const padScore = (n) => String(n).padStart(6, '0');
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.w &&
+                   rect1.x + rect1.w > rect2.x &&
+                   rect1.y < rect2.y + rect2.h &&
+                   rect1.y + rect1.h > rect2.y;
+        }
+
+        function circleRectCollision(cx, cy, r, rect) {
+            const nx = clamp(cx, rect.x, rect.x + rect.w);
+            const ny = clamp(cy, rect.y, rect.y + rect.h);
+            const dx = cx - nx, dy = cy - ny;
+            return dx * dx + dy * dy <= r * r;
+        }
+
+        // ===================== 3. 音效（WebAudio 合成，无需素材文件） =====================
+        let audioCtx = null;
+
+        function unlockAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function beep(freq, dur, type, vol, slideTo, delay) {
+            if (!audioCtx) return;
+            const t0 = audioCtx.currentTime + (delay || 0);
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type || 'square';
+            osc.frequency.setValueAtTime(freq, t0);
+            if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
+            gain.gain.setValueAtTime(0.0001, t0);
+            gain.gain.exponentialRampToValueAtTime(vol || 0.08, t0 + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+            osc.connect(gain).connect(audioCtx.destination);
+            osc.start(t0);
+            osc.stop(t0 + dur + 0.02);
+        }
+
+        const sfx = {
+            pickup() { beep(660, 0.09, 'square', 0.06); beep(990, 0.14, 'square', 0.06, null, 0.08); },
+            shoot() { beep(1200, 0.07, 'sawtooth', 0.035, 320); },
+            kill() { beep(180, 0.18, 'sawtooth', 0.06, 60); },
+            shieldBreak() { beep(520, 0.28, 'triangle', 0.09, 90); },
+            death() { beep(220, 0.5, 'sawtooth', 0.09, 40); }
+        };
+
+        // ===================== 4. 像素小怪素材（代码绘制，无外部依赖） =====================
+        const SPRITES = {
+            flyer: {
+                palette: { '1': '#2e1065', '2': '#7c3aed', '3': '#a78bfa', '4': '#ef4444' },
+                frames: [
+                    [
+                        "..11........11..",
+                        ".1221......1221.",
+                        ".12221111112221.",
+                        "1222333333322221",
+                        "1223344433432221",
+                        ".12233344333221.",
+                        "..122333333221..",
+                        "...1122222211...",
+                        "....11.....11...",
+                        "................"
+                    ],
+                    [
+                        "................",
+                        "................",
+                        "....11....11....",
+                        "..112211112211..",
+                        ".12223333332221.",
+                        "1223344433432221",
+                        "1223334443332221",
+                        ".12233333333221.",
+                        "..112222222211..",
+                        "...11......11..."
+                    ]
+                ]
+            },
+            crawler: {
+                palette: { '1': '#14532d', '2': '#22c55e', '3': '#86efac', '4': '#ef4444' },
+                frames: [
+                    [
+                        "................",
+                        "....111111......",
+                        "...12222221.....",
+                        "..1223333221....",
+                        ".1222344322221..",
+                        ".1222333322221..",
+                        "122222222222221.",
+                        ".11111111111111.",
+                        "..2..2....2..2.."
+                    ],
+                    [
+                        "................",
+                        "....111111......",
+                        "...12222221.....",
+                        "..1223333221....",
+                        ".1222344322221..",
+                        ".1222333322221..",
+                        "122222222222221.",
+                        ".11111111111111.",
+                        ".2..2..2..2..2.."
+                    ]
+                ]
+            }
+        };
+
+        function drawPixelSprite(name, x, y, scale, frame) {
+            const sp = SPRITES[name];
+            const grid = sp.frames[frame % sp.frames.length];
+            for (let r = 0; r < grid.length; r++) {
+                const row = grid[r];
+                for (let c = 0; c < row.length; c++) {
+                    const ch = row[c];
+                    if (ch === '.' || ch === '0') continue;
+                    const color = sp.palette[ch];
+                    if (!color) continue;
+                    ctx.fillStyle = color;
+                    ctx.fillRect(Math.round(x + c * scale), Math.round(y + r * scale), scale, scale);
+                }
+            }
+        }
+
+        // 道具图标（以 0,0 为中心绘制）
+        function drawPowerIcon(kind, scale) {
+            ctx.save();
+            ctx.scale(scale, scale);
+            if (kind === 'speed') {
+                ctx.fillStyle = '#fde047';
+                ctx.beginPath();
+                ctx.moveTo(1, -10);
+                ctx.lineTo(8, -10);
+                ctx.lineTo(2, -1);
+                ctx.lineTo(7, -1);
+                ctx.lineTo(-6, 11);
+                ctx.lineTo(-1, 1);
+                ctx.lineTo(-6, 1);
+                ctx.closePath();
+                ctx.fill();
+            } else if (kind === 'shield') {
+                ctx.fillStyle = '#67e8f9';
+                ctx.beginPath();
+                ctx.moveTo(0, -10);
+                ctx.lineTo(9, -6);
+                ctx.lineTo(9, 1);
+                ctx.quadraticCurveTo(9, 8, 0, 12);
+                ctx.quadraticCurveTo(-9, 8, -9, 1);
+                ctx.lineTo(-9, -6);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = 'rgba(255,255,255,0.7)';
+                ctx.beginPath();
+                ctx.moveTo(-2, -6);
+                ctx.lineTo(0, -6);
+                ctx.lineTo(0, 6);
+                ctx.lineTo(-2, 3);
+                ctx.closePath();
+                ctx.fill();
+            } else if (kind === 'weapon') {
+                ctx.fillStyle = '#fdba74';
+                ctx.fillRect(-10, -4, 14, 7);
+                ctx.fillRect(4, -2, 7, 3);
+                ctx.fillRect(-7, 3, 4, 7);
+                ctx.fillStyle = '#fff7ed';
+                ctx.fillRect(-8, -2, 8, 2);
+            }
+            ctx.restore();
+        }
+
+        // ===================== 5. 定义JS类 =====================
         class Dinosaur {
             constructor() {
                 this.x = 50;
-                this.y = 205;
+                this.y = GROUND_Y;
                 this.image = images.dino3;
                 this.jumpValue = 0;
                 this.jumpState = false;
                 this.stepTimer = 0;
                 this.JUMP_HEIGHT = 105;
-                this.LOWEST_Y = 205;
+                this.LOWEST_Y = GROUND_Y;
                 this.isDead = false;
+
+                // 道具状态
+                this.shieldTime = 0;      // 护盾剩余时间（毫秒）
+                this.weaponTime = 0;      // 武器剩余时间
+                this.speedTime = 0;       // 加速剩余时间
+                this.invincibleTime = 0;  // 受击后的短暂无敌
+                this.fireTimer = 0;       // 自动开火计时
+                this.trail = [];          // 加速残影
+                this.trailTimer = 0;
             }
 
-            move() {
+            update(dtFrames, dtMs) {
                 if (!this.isDead) {
-                    this.step();
+                    this.step(dtMs);
                     if (this.jumpState) {
-                        this.y += this.jumpValue;
-                        this.jumpValue += 0.7;
+                        this.y += this.jumpValue * dtFrames;
+                        this.jumpValue += 0.7 * dtFrames;
                         if (this.y >= this.LOWEST_Y) {
                             this.y = this.LOWEST_Y;
                             this.jumpState = false;
                             this.jumpValue = 0;
                         }
                     }
-                } else {
-                    if (this.y < this.LOWEST_Y) {
-                        this.y += 4;
-                        if (this.y > this.LOWEST_Y) {
-                            this.y = this.LOWEST_Y;
+                    this.shieldTime = Math.max(0, this.shieldTime - dtMs);
+                    this.weaponTime = Math.max(0, this.weaponTime - dtMs);
+                    this.speedTime = Math.max(0, this.speedTime - dtMs);
+                    this.invincibleTime = Math.max(0, this.invincibleTime - dtMs);
+
+                    if (this.speedTime > 0) {
+                        this.trailTimer += dtMs;
+                        if (this.trailTimer >= 45) {
+                            this.trailTimer = 0;
+                            this.trail.push({ x: this.x, y: this.y, life: 220 });
+                            if (this.trail.length > 6) this.trail.shift();
                         }
+                        for (let i = this.trail.length - 1; i >= 0; i--) {
+                            this.trail[i].life -= dtMs;
+                            if (this.trail[i].life <= 0) this.trail.splice(i, 1);
+                        }
+                    } else {
+                        this.trail.length = 0;
                     }
+                } else if (this.y < this.LOWEST_Y) {
+                    this.y += 4 * dtFrames;
+                    if (this.y > this.LOWEST_Y) this.y = this.LOWEST_Y;
                 }
             }
 
@@ -106,12 +312,12 @@
                     this.jumpValue = -15;
                     if (audioInited) {
                         audios.jump.currentTime = 0;
-                        audios.jump.play().catch(err => {});
+                        audios.jump.play().catch(() => {});
                     }
                 }
             }
 
-            step() {
+            step(dtMs) {
                 const tmp = Math.floor(this.stepTimer / 280) % 4;
                 switch (tmp) {
                     case 0: this.image = images.dino1; break;
@@ -119,259 +325,947 @@
                     case 2: this.image = images.dino3; break;
                     case 3: this.image = images.dino6; break;
                 }
-                this.stepTimer += 20;
+                this.stepTimer += dtMs;
             }
 
             dieNormal() { this.image = images.dino4; this.isDead = true; }
             dieAsh() { this.image = images.dino5; this.isDead = true; }
 
-            getFootBounds() { return {x: this.x+30, y: this.y+59, w:29, h:18}; }
-            getHeadBounds() { return {x: this.x+66, y: this.y+25, w:32, h:22}; }
+            getFootBounds() { return { x: this.x + 30, y: this.y + 59, w: 29, h: 18 }; }
+            getHeadBounds() { return { x: this.x + 66, y: this.y + 25, w: 32, h: 22 }; }
+            getBodyBounds() { return { x: this.x + 18, y: this.y + 8, w: 80, h: 82 }; }
+
+            getCenter() { return { x: this.x + 58, y: this.y + 42 }; }
+
+            addPower(kind) {
+                if (kind === 'shield') {
+                    this.shieldTime = Math.max(this.shieldTime, 15000);
+                } else if (kind === 'weapon') {
+                    this.weaponTime = Math.max(this.weaponTime, 10000);
+                } else if (kind === 'speed') {
+                    this.speedTime = Math.max(this.speedTime, 8000);
+                }
+            }
         }
 
+        const OBSTACLE_CONFIG = {
+            0: { image: 'cacti', baseSpeed: 3, hp: 1, ash: false, points: 20 },
+            1: { image: 'stone', baseSpeed: 3, hp: 1, ash: false, points: 20 },
+            2: { image: 'mechanicalCat', baseSpeed: 4, hp: 2, ash: true, points: 50 },
+            3: { image: 'mechanicalMouse', baseSpeed: 3.5, hp: 1, ash: true, points: 40, scale: 0.6 },
+            4: { kind: 'flyer', baseSpeed: 4.2, hp: 1, ash: true, points: 80 },
+            5: { kind: 'crawler', baseSpeed: 5.2, hp: 2, ash: true, points: 60 }
+        };
+
         class Obstacle {
-            constructor() {
-                this.x = 800;
+            constructor(type) {
+                this.type = type;
+                const cfg = OBSTACLE_CONFIG[type];
+                this.x = W + 20;
                 this.y = 0;
-                this.image = null;
-                this.speed = 3;
-                this.type = Math.floor(Math.random() * 4);
+                this.speed = cfg.baseSpeed;
+                this.hp = cfg.hp;
+                this.maxHp = cfg.hp;
+                this.points = cfg.points;
                 this.isBoom = false;
                 this.boomTimer = 0;
-                this.scale = 1;
+                this.boomCx = 0;
+                this.boomCy = 0;
+                this.scale = cfg.scale || 1;
+                this.phase = rand(0, Math.PI * 2);
+                this.legPhase = 0;
+                this.image = null;
 
-                switch (this.type) {
-                    case 0:
-                        this.image = images.cacti;
-                        this.y = 300 - this.image.height - 8;
-                        this.speed = 3;
-                        break;
-                    case 1:
-                        this.image = images.stone;
-                        this.y = 300 - this.image.height - 6;
-                        this.speed = 3;
-                        break;
-                    case 2:
-                        this.image = images.mechanicalCat;
-                        this.y = 300 - this.image.height - 9;
-                        this.speed = 4;
-                        break;
-                    case 3:
-                        this.image = images.mechanicalMouse;
-                        this.y = 300 - this.image.height;
-                        this.speed = 3.5;
-                        this.scale = 0.6;
-                        break;
+                if (type === 0) {
+                    this.image = images.cacti;
+                    this.y = 300 - this.image.height - 8;
+                } else if (type === 1) {
+                    this.image = images.stone;
+                    this.y = 300 - this.image.height - 6;
+                } else if (type === 2) {
+                    this.image = images.mechanicalCat;
+                    this.y = 300 - this.image.height - 9;
+                } else if (type === 3) {
+                    this.image = images.mechanicalMouse;
+                    this.y = 300 - this.image.height;
+                } else if (type === 4) {
+                    this.oscBase = 168;
+                    this.oscAmp = 64;
+                    this.y = this.oscBase;
+                } else if (type === 5) {
+                    this.y = 300 - 27 - 4;
                 }
             }
 
-            move() { 
-                if (!this.isBoom) {
-                    this.x -= this.speed; 
+            update(dtMs, speedMul) {
+                if (this.isBoom) {
+                    this.boomTimer += dtMs;
+                    return this.boomTimer < 420;
                 }
+                this.x -= this.speed * speedMul * dtMs / 16.667;
+                if (this.type === 4) {
+                    this.phase += dtMs * 0.0034;
+                    this.y = this.oscBase + Math.sin(this.phase) * this.oscAmp;
+                } else if (this.type === 5) {
+                    this.legPhase += dtMs;
+                }
+                return this.x > -90;
             }
 
             boom() {
                 if (!this.isBoom) {
+                    const b = this.getBounds();
+                    this.boomCx = b.x + b.w / 2;
+                    this.boomCy = b.y + b.h / 2;
                     this.isBoom = true;
-                    this.image = images.boom;
                     this.boomTimer = 0;
                 }
             }
 
-            isAshType() { 
+            hit(damage) {
+                if (this.isBoom) return false;
+                this.hp -= damage;
+                if (this.hp <= 0) {
+                    this.boom();
+                    return true;
+                }
+                return false;
+            }
+
+            isAshType() {
                 return this.type !== 0;
             }
 
             getBounds() {
-                if (this.type === 0) return {x: this.x+7, y: this.y, w:15, h: this.image.height};
-                if (this.type === 1) return {x: this.x+5, y: this.y+4, w:23, h: this.image.height-4};
-                if (this.type === 2) return {x: this.x+5, y: this.y+2, w:49, h: this.image.height-2};
-                if (this.type === 3) return {x: this.x+6*this.scale, y: this.y+3*this.scale, w:52*this.scale, h: this.image.height-3*this.scale};
-                return {x: this.x, y: this.y, w: this.image.width, h: this.image.height};
-            }
-
-            isAlive() { 
-                if (this.isBoom) {
-                    this.boomTimer += 20;
-                    return this.boomTimer < 500;
-                }
-                return this.x > -this.image.width; 
+                if (this.type === 0) return { x: this.x + 7, y: this.y, w: 15, h: this.image.height };
+                if (this.type === 1) return { x: this.x + 5, y: this.y + 4, w: 23, h: this.image.height - 4 };
+                if (this.type === 2) return { x: this.x + 5, y: this.y + 2, w: 49, h: this.image.height - 2 };
+                if (this.type === 3) return { x: this.x + 6 * this.scale, y: this.y + 3 * this.scale, w: 52 * this.scale, h: this.image.height - 3 * this.scale };
+                if (this.type === 4) return { x: this.x + 7, y: this.y + 4, w: 34, h: 22 };
+                if (this.type === 5) return { x: this.x + 5, y: this.y + 6, w: 38, h: 21 };
+                return { x: this.x, y: this.y, w: this.image.width, h: this.image.height };
             }
         }
 
-        // ===================== 3. 游戏主逻辑 =====================
-        const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
+        class PowerUp {
+            constructor(kind) {
+                this.kind = kind;
+                this.x = W + 30;
+                this.baseY = Math.random() < 0.7 ? 232 : 170; // 地面道具 / 空中道具
+                this.y = this.baseY;
+                this.r = 17;
+                this.speed = 2.4;
+                this.seed = rand(0, Math.PI * 2);
+                this.time = 0;
+            }
+
+            update(dtMs, speedMul) {
+                this.x -= this.speed * speedMul * dtMs / 16.667;
+                this.time += dtMs;
+                this.y = this.baseY + Math.sin(this.time * 0.004 + this.seed) * 6;
+                return this.x > -40;
+            }
+
+            getColors() {
+                if (this.kind === 'speed') return { main: '#facc15', glow: 'rgba(250,204,21,' };
+                if (this.kind === 'shield') return { main: '#22d3ee', glow: 'rgba(34,211,238,' };
+                return { main: '#fb923c', glow: 'rgba(251,146,60,' };
+            }
+        }
+
+        class Bullet {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = 10;
+                this.vy = 0;
+                this.speed = 11;
+                this.life = 1800;
+                this.dead = false;
+                this.angle = 0;
+            }
+
+            update(dtFrames, dtMs, targets) {
+                this.life -= dtMs;
+                if (this.life <= 0) { this.dead = true; return; }
+
+                // 追踪前方最近的怪物/障碍
+                let target = null;
+                let best = Infinity;
+                for (const o of targets) {
+                    if (o.isBoom) continue;
+                    const b = o.getBounds();
+                    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+                    if (cx < this.x - 20) continue;
+                    const d = Math.abs(cx - this.x) + Math.abs(cy - this.y) * 0.6;
+                    if (d < best) { best = d; target = { x: cx, y: cy }; }
+                }
+
+                if (target) {
+                    const desired = Math.atan2(target.y - this.y, target.x - this.x);
+                    let diff = desired - this.angle;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    this.angle += clamp(diff, -0.28 * dtFrames, 0.28 * dtFrames);
+                }
+
+                this.vx = Math.cos(this.angle) * this.speed;
+                this.vy = Math.sin(this.angle) * this.speed;
+                this.x += this.vx * dtFrames;
+                this.y += this.vy * dtFrames;
+                if (this.x > W + 40 || this.y < -30 || this.y > H + 30) this.dead = true;
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color, speed, life, size, gravity) {
+                const a = rand(0, Math.PI * 2);
+                const s = rand(speed * 0.3, speed);
+                this.x = x; this.y = y;
+                this.vx = Math.cos(a) * s;
+                this.vy = Math.sin(a) * s;
+                this.color = color;
+                this.life = life;
+                this.maxLife = life;
+                this.size = size;
+                this.gravity = gravity || 0.08;
+            }
+
+            update(dtFrames, dtMs) {
+                this.life -= dtMs;
+                this.x += this.vx * dtFrames;
+                this.y += this.vy * dtFrames;
+                this.vy += this.gravity * dtFrames;
+                return this.life > 0;
+            }
+        }
+
+        class FloatText {
+            constructor(x, y, text, color) {
+                this.x = x; this.y = y; this.text = text; this.color = color;
+                this.life = 900; this.maxLife = 900;
+            }
+            update(dtFrames, dtMs) {
+                this.y -= 0.8 * dtFrames;
+                this.life -= dtMs;
+                return this.life > 0;
+            }
+        }
+
+        // ===================== 6. 游戏状态 =====================
         let dino = new Dinosaur();
-        let obstacles = [new Obstacle()];
-        let addObstacleTimer = 0;
-        let score = 0;
-        let scoreTimer = 0;
-        let finish = false;
-        let gameOverLock = false;
-        let bgX = 0;
-        const BG_SPEED = 3;
-        let lastObstacleTime = 0;
+        const state = {
+            score: 0,
+            best: 0,
+            elapsed: 0,
+            scoreTimer: 0,
+            gameOver: false,
+            gameOverAt: 0,
+            newBest: false,
+            obstacles: [],
+            powerups: [],
+            bullets: [],
+            particles: [],
+            texts: [],
+            spawnTimer: 0,
+            nextSpawn: 1500,
+            powerTimer: 0,
+            nextPower: 5000,
+            shakeTime: 0,
+            shakeMag: 0,
+            hintTime: 6000,
+            stats: { kills: 0, powerups: 0, speed: 0, shield: 0, weapon: 0 },
+            speedLines: []
+        };
+
+        try {
+            state.best = Number(localStorage.getItem('dino_best_score') || 0) || 0;
+        } catch (e) { state.best = 0; }
+
+        for (let i = 0; i < 14; i++) {
+            state.speedLines.push({
+                x: rand(0, W),
+                y: rand(20, 285),
+                len: rand(20, 60),
+                speed: rand(8, 16)
+            });
+        }
+
+        function resetGame() {
+            dino = new Dinosaur();
+            state.score = 0;
+            state.elapsed = 0;
+            state.scoreTimer = 0;
+            state.gameOver = false;
+            state.gameOverAt = 0;
+            state.newBest = false;
+            state.obstacles.length = 0;
+            state.powerups.length = 0;
+            state.bullets.length = 0;
+            state.particles.length = 0;
+            state.texts.length = 0;
+            state.spawnTimer = 0;
+            state.nextSpawn = 1600;
+            state.powerTimer = 0;
+            state.nextPower = 4500;
+            state.shakeTime = 0;
+            state.shakeMag = 0;
+            state.hintTime = 5000;
+            state.stats = { kills: 0, powerups: 0, speed: 0, shield: 0, weapon: 0 };
+            audios.bgm.currentTime = 0;
+            if (audioInited) audios.bgm.play().catch(() => {});
+        }
+
+        function addScore(n) {
+            state.score += n;
+            if (state.score > state.best) {
+                state.best = state.score;
+                state.newBest = true;
+                try { localStorage.setItem('dino_best_score', String(state.best)); } catch (e) {}
+            }
+        }
+
+        function addParticles(x, y, color, count, speed, life, size) {
+            for (let i = 0; i < count; i++) {
+                state.particles.push(new Particle(x, y, color, speed || 4, life || 600, size || 3));
+            }
+        }
+
+        function addText(x, y, text, color) {
+            state.texts.push(new FloatText(x, y, text, color));
+        }
+
+        function pickObstacleType() {
+            // 难度越高，新怪物出现概率越大
+            const t = Math.min(1, state.elapsed / 90000);
+            const pool = [0, 0, 0, 1, 1, 2, 3];
+            if (Math.random() < 0.55 + t * 0.2) pool.push(4);
+            if (Math.random() < 0.45 + t * 0.2) pool.push(5);
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        function spawnObstacle() {
+            const type = pickObstacleType();
+            state.obstacles.push(new Obstacle(type));
+        }
+
+        function spawnPowerUp() {
+            const roll = Math.random();
+            let kind;
+            if (roll < 0.36) kind = 'shield';
+            else if (roll < 0.7) kind = 'weapon';
+            else kind = 'speed';
+            state.powerups.push(new PowerUp(kind));
+        }
+
+        function collectPowerUp(p) {
+            dino.addPower(p.kind);
+            state.stats.powerups++;
+            state.stats[p.kind]++;
+            const colors = { speed: '#facc15', shield: '#22d3ee', weapon: '#fb923c' };
+            const names = { speed: '加速！', shield: '护盾！', weapon: '武器！' };
+            addParticles(p.x, p.y, colors[p.kind], 16, 5, 700, 3);
+            addText(p.x - 20, p.y - 18, names[p.kind], colors[p.kind]);
+            sfx.pickup();
+        }
+
+        function fireWeapon() {
+            const c = dino.getCenter();
+            state.bullets.push(new Bullet(c.x + 42, c.y + 2));
+            addParticles(c.x + 42, c.y + 2, '#fef08a', 3, 2, 200, 2);
+            sfx.shoot();
+        }
+
+        function hitDino(o) {
+            if (state.gameOver || dino.invincibleTime > 0) return;
+
+            if (dino.shieldTime > 0) {
+                dino.shieldTime = 0;
+                dino.invincibleTime = 1100;
+                o.boom();
+                const b = o.getBounds();
+                addParticles(b.x + b.w / 2, b.y + b.h / 2, '#22d3ee', 22, 6, 800, 3);
+                addText(dino.x + 30, dino.y - 8, '护盾破碎', '#0891b2');
+                state.shakeTime = 280;
+                state.shakeMag = 7;
+                sfx.shieldBreak();
+                return;
+            }
+
+            state.gameOver = true;
+            state.gameOverAt = state.elapsed;
+            state.shakeTime = 500;
+            state.shakeMag = 12;
+            state.bullets.length = 0;
+            dino.speedTime = 0;
+            dino.weaponTime = 0;
+            audios.bgm.pause();
+            if (audioInited) {
+                audios.hit.currentTime = 0;
+                audios.hit.play().catch(() => {});
+            }
+            sfx.death();
+            if (o.isAshType()) {
+                o.boom();
+                dino.dieAsh();
+            } else {
+                dino.dieNormal();
+            }
+        }
+
+        function restartIfReady() {
+            if (state.gameOver && state.elapsed - state.gameOverAt > 600) {
+                resetGame();
+                return true;
+            }
+            return false;
+        }
+
+        // ===================== 7. 主循环 =====================
         let lastTime = 0;
 
-        function checkCollision(rect1, rect2) {
-            return rect1.x < rect2.x + rect2.w &&
-                   rect1.x + rect1.w > rect2.x &&
-                   rect1.y < rect2.y + rect2.h &&
-                   rect1.y + rect1.h > rect2.y;
-        }
+        function update(dtMs) {
+            const dtFrames = dtMs / 16.667;
+            state.elapsed += dtMs;
+            state.hintTime = Math.max(0, state.hintTime - dtMs);
+            state.shakeTime = Math.max(0, state.shakeTime - dtMs);
 
-        function gameLoop(loopTime) {
-            lastTime = loopTime;
+            const speedMul = dino.speedTime > 0 ? 1.7 : 1;
+            const moveMul = state.gameOver ? 0 : speedMul;
 
-            if (finish && !gameOverLock) {
-                gameOverLock = true;
-                audios.bgm.pause();
-                setTimeout(() => {
-                    alert("游戏结束！得分：" + score);
-                    dino = new Dinosaur();
-                    obstacles = [new Obstacle()];
-                    addObstacleTimer = 0;
-                    score = 0;
-                    scoreTimer = 0;
-                    finish = false;
-                    gameOverLock = false;
-                    bgX = 0;
-                    lastObstacleTime = 0;
-                    audios.bgm.currentTime = 0;
-                    if (audioInited) {
-                        audios.bgm.play().catch(err => {});
-                    }
-                }, 500);
-            }
+            if (!state.gameOver) {
+                // 背景速度由加速道具放大
+                const bgSpeed = 3 * speedMul;
 
-            if (images.bg.complete && images.bg.naturalWidth > 0) {
-                if (!dino.isDead) {
-                    bgX -= BG_SPEED;
-                    if (bgX <= -canvas.width) bgX = 0;
+                // 障碍生成
+                state.spawnTimer += dtMs;
+                if (state.spawnTimer >= state.nextSpawn) {
+                    state.spawnTimer = 0;
+                    const difficulty = 1 + Math.min(0.35, state.elapsed / 240000);
+                    state.nextSpawn = rand(1500, 2300) / difficulty;
+                    if (state.obstacles.length < 4) spawnObstacle();
                 }
-                ctx.drawImage(images.bg, bgX, 0, canvas.width, canvas.height);
-                ctx.drawImage(images.bg, bgX + canvas.width, 0, canvas.width, canvas.height);
-            } else {
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
 
-            dino.move();
-            ctx.drawImage(dino.image, dino.x, dino.y);
+                // 道具生成
+                state.powerTimer += dtMs;
+                if (state.powerTimer >= state.nextPower) {
+                    state.powerTimer = 0;
+                    state.nextPower = rand(7500, 11500);
+                    if (state.powerups.length < 2) spawnPowerUp();
+                }
 
-            addObstacleTimer += 20;
-            const obsTime = addObstacleTimer;
-            const normalGenerate = obsTime - lastObstacleTime >= 2000 && 
-                                   Math.random() * 100 > 60 && 
-                                   obstacles.length < 3;
-            const forceGenerate = obsTime - lastObstacleTime >= 2200 && obstacles.length < 3;
-            
-            if (normalGenerate || forceGenerate) {
-                obstacles.push(new Obstacle());
-                lastObstacleTime = obsTime;
-            }
-
-            for (let i = 0; i < obstacles.length; i++) {
-                let o = obstacles[i];
-                if (o.isAlive()) {
-                    o.move();
-                    if (o.type === 3 && o.scale) {
-                        ctx.save();
-                        ctx.translate(o.x + o.image.width/2, o.y + o.image.height/2);
-                        ctx.scale(o.scale, o.scale);
-                        ctx.drawImage(o.image, -o.image.width/2, -o.image.height/2);
-                        ctx.restore();
-                    } else {
-                        ctx.drawImage(o.image, o.x, o.y);
-                    }
-                    
-                    if (!dino.isDead && !finish) {
-                        let footBounds = dino.getFootBounds();
-                        let headBounds = dino.getHeadBounds();
-                        let obsBounds = o.getBounds();
-                        if (checkCollision(footBounds, obsBounds) || checkCollision(headBounds, obsBounds)) {
-                            finish = true;
-                            if (audioInited) {
-                                audios.hit.currentTime = 0;
-                                audios.hit.play().catch(err => {});
-                            }
-                            if (o.isAshType()) {
-                                o.boom();
-                                dino.dieAsh();
-                            } else {
-                                dino.dieNormal();
-                            }
-                        }
+                // 自动开火
+                if (dino.weaponTime > 0) {
+                    dino.fireTimer += dtMs;
+                    if (dino.fireTimer >= 330) {
+                        dino.fireTimer = 0;
+                        fireWeapon();
                     }
                 } else {
-                    obstacles.splice(i, 1);
-                    i--;
+                    dino.fireTimer = 0;
+                }
+
+                // 计分（加速期间双倍）
+                if (!dino.isDead) {
+                    state.scoreTimer += dtMs;
+                    const interval = dino.speedTime > 0 ? 260 : 500;
+                    if (state.scoreTimer >= interval) {
+                        state.scoreTimer = 0;
+                        addScore(10);
+                    }
                 }
             }
 
-            if (!dino.isDead) {
-                scoreTimer += 20;
-                if (scoreTimer >= 500) {
-                    score += 10;
-                    scoreTimer = 0;
+            dino.update(dtFrames, dtMs);
+
+            // 障碍更新与碰撞
+            for (let i = state.obstacles.length - 1; i >= 0; i--) {
+                const o = state.obstacles[i];
+                if (!o.update(dtMs, moveMul)) {
+                    state.obstacles.splice(i, 1);
+                    continue;
+                }
+                if (!o.isBoom && !state.gameOver && !dino.isDead) {
+                    const foot = dino.getFootBounds();
+                    const head = dino.getHeadBounds();
+                    const b = o.getBounds();
+                    if (checkCollision(foot, b) || checkCollision(head, b)) {
+                        hitDino(o);
+                    }
                 }
             }
-            ctx.fillStyle = '#000';
-            ctx.font = 'bold 24px 黑体';
-            ctx.fillText(String(score).padStart(6, '0'), 700, 30);
+
+            // 道具更新与拾取
+            const body = dino.getBodyBounds();
+            for (let i = state.powerups.length - 1; i >= 0; i--) {
+                const p = state.powerups[i];
+                if (!p.update(dtMs, moveMul)) {
+                    state.powerups.splice(i, 1);
+                    continue;
+                }
+                if (!state.gameOver && circleRectCollision(p.x, p.y, p.r + 4, body)) {
+                    collectPowerUp(p);
+                    state.powerups.splice(i, 1);
+                }
+            }
+
+            // 子弹更新与命中
+            for (let i = state.bullets.length - 1; i >= 0; i--) {
+                const b = state.bullets[i];
+                b.update(dtFrames, dtMs, state.obstacles);
+                if (!b.dead) {
+                    for (let j = 0; j < state.obstacles.length; j++) {
+                        const o = state.obstacles[j];
+                        if (o.isBoom) continue;
+                        const ob = o.getBounds();
+                        if (circleRectCollision(b.x, b.y, 6, ob)) {
+                            b.dead = true;
+                            const killed = o.hit(1);
+                            addParticles(b.x, b.y, '#fde047', 6, 4, 400, 2);
+                            if (killed) {
+                                const ob2 = o.getBounds();
+                                addParticles(ob2.x + ob2.w / 2, ob2.y + ob2.h / 2, '#f97316', 18, 6, 700, 3);
+                                addScore(o.points);
+                                addText(o.x + 10, o.y - 6, '+' + o.points, '#ea580c');
+                                state.stats.kills++;
+                                sfx.kill();
+                                state.shakeTime = Math.max(state.shakeTime, 150);
+                                state.shakeMag = Math.max(state.shakeMag, 4);
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (b.dead) state.bullets.splice(i, 1);
+            }
+
+            // 粒子与飘字
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                if (!state.particles[i].update(dtFrames, dtMs)) state.particles.splice(i, 1);
+            }
+            for (let i = state.texts.length - 1; i >= 0; i--) {
+                if (!state.texts[i].update(dtFrames, dtMs)) state.texts.splice(i, 1);
+            }
+
+            return speedMul;
+        }
+
+        // ===================== 8. 渲染 =====================
+        let bgX = 0;
+
+        function drawBackground(speedMul) {
+            if (images.bg.complete && images.bg.naturalWidth > 0) {
+                if (!dino.isDead && !state.gameOver) {
+                    bgX -= 3 * speedMul * (lastDt / 16.667);
+                    if (bgX <= -W) bgX = 0;
+                }
+                ctx.drawImage(images.bg, bgX, 0, W, H);
+                ctx.drawImage(images.bg, bgX + W, 0, W, H);
+            } else {
+                ctx.fillStyle = '#f7f3e8';
+                ctx.fillRect(0, 0, W, H);
+            }
+        }
+
+        let lastDt = 16.667;
+
+        function drawSpeedLines(speedMul) {
+            if (speedMul <= 1) return;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 1.5;
+            for (const l of state.speedLines) {
+                ctx.beginPath();
+                ctx.moveTo(l.x, l.y);
+                ctx.lineTo(l.x + l.len, l.y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function updateSpeedLines(speedMul, dtMs) {
+            if (speedMul <= 1) return;
+            for (const l of state.speedLines) {
+                l.x -= l.speed * speedMul * dtMs / 16.667;
+                if (l.x + l.len < 0) {
+                    l.x = W + rand(0, 120);
+                    l.y = rand(20, 285);
+                    l.len = rand(20, 60);
+                    l.speed = rand(8, 16);
+                }
+            }
+        }
+
+        function drawDino() {
+            // 加速残影
+            if (dino.speedTime > 0) {
+                for (const t of dino.trail) {
+                    ctx.globalAlpha = 0.12 * (t.life / 220);
+                    ctx.drawImage(dino.image, t.x, t.y);
+                }
+                ctx.globalAlpha = 1;
+            }
+
+            if (dino.invincibleTime > 0 && Math.floor(state.elapsed / 80) % 2 === 0) {
+                ctx.globalAlpha = 0.35;
+            }
+            ctx.drawImage(dino.image, dino.x, dino.y);
+            ctx.globalAlpha = 1;
+
+            // 护盾泡泡
+            if (dino.shieldTime > 0) {
+                const c = dino.getCenter();
+                const r = 48 + Math.sin(state.elapsed / 160) * 2.5;
+                const pulse = dino.shieldTime < 3000 && Math.floor(state.elapsed / 180) % 2 === 0;
+                ctx.save();
+                ctx.globalAlpha = pulse ? 0.35 : 1;
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(34,211,238,0.10)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(34,211,238,0.9)';
+                ctx.lineWidth = 2.5;
+                ctx.shadowColor = '#22d3ee';
+                ctx.shadowBlur = 12;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        function drawObstacle(o) {
+            if (o.isBoom) {
+                const p = Math.min(1, o.boomTimer / 420);
+                const s = 1 + p * 0.9;
+                ctx.save();
+                ctx.globalAlpha = 1 - p;
+                ctx.drawImage(images.boom, o.boomCx - 17.5 * s, o.boomCy - 17.5 * s, 35 * s, 35 * s);
+                ctx.restore();
+                return;
+            }
+
+            if (o.type === 4) {
+                const frame = Math.floor(state.elapsed / 110) % 2;
+                drawPixelSprite('flyer', o.x, o.y, 3, frame);
+            } else if (o.type === 5) {
+                const frame = Math.floor(o.legPhase / 110) % 2;
+                drawPixelSprite('crawler', o.x, o.y, 3, frame);
+            } else if (o.scale !== 1) {
+                ctx.save();
+                ctx.translate(o.x + o.image.width / 2, o.y + o.image.height / 2);
+                ctx.scale(o.scale, o.scale);
+                ctx.drawImage(o.image, -o.image.width / 2, -o.image.height / 2);
+                ctx.restore();
+            } else {
+                ctx.drawImage(o.image, o.x, o.y);
+            }
+
+            // 多血量怪物显示血条
+            if (o.maxHp > 1 && o.hp < o.maxHp) {
+                const b = o.getBounds();
+                const w = 34, h = 4;
+                const bx = b.x + b.w / 2 - w / 2;
+                const by = b.y - 9;
+                ctx.fillStyle = 'rgba(0,0,0,0.45)';
+                ctx.fillRect(bx, by, w, h);
+                ctx.fillStyle = '#ef4444';
+                ctx.fillRect(bx, by, w * (o.hp / o.maxHp), h);
+            }
+        }
+
+        function drawPowerUp(p) {
+            const colors = p.getColors();
+            ctx.save();
+            ctx.translate(p.x, p.y);
+
+            // 光晕
+            const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 30);
+            g.addColorStop(0, colors.glow + '0.55)');
+            g.addColorStop(1, colors.glow + '0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(0, 0, 30, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 旋转虚线圈
+            ctx.strokeStyle = colors.main;
+            ctx.globalAlpha = 0.85;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 7]);
+            ctx.lineDashOffset = -state.elapsed * 0.03;
+            ctx.beginPath();
+            ctx.arc(0, 0, 23, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+
+            // 主体
+            ctx.fillStyle = 'rgba(15,23,42,0.88)';
+            ctx.beginPath();
+            ctx.arc(0, 0, 16, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = colors.main;
+            ctx.lineWidth = 2.5;
+            ctx.shadowColor = colors.main;
+            ctx.shadowBlur = 8;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            drawPowerIcon(p.kind, 0.85);
+            ctx.restore();
+        }
+
+        function drawBullet(b) {
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.rotate(b.angle);
+            ctx.shadowColor = '#fde047';
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 10, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.ellipse(2, 0, 4, 1.8, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawParticles() {
+            for (const p of state.particles) {
+                const a = Math.max(0, p.life / p.maxLife);
+                ctx.globalAlpha = a;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size * (0.4 + a * 0.6), 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function drawTexts() {
+            ctx.textAlign = 'center';
+            ctx.font = 'bold 17px "Microsoft YaHei", sans-serif';
+            for (const t of state.texts) {
+                ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
+                ctx.fillStyle = t.color;
+                ctx.fillText(t.text, t.x, t.y);
+            }
+            ctx.globalAlpha = 1;
+            ctx.textAlign = 'left';
+        }
+
+        function drawStatusPill(x, y, kind, timeLeft, total, color) {
+            const w = 92, h = 20;
+            ctx.save();
+            ctx.fillStyle = 'rgba(255,255,255,0.82)';
+            ctx.strokeStyle = 'rgba(15,23,42,0.15)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect ? ctx.roundRect(x, y, w, h, 10) : ctx.rect(x, y, w, h);
+            ctx.fill();
+            ctx.stroke();
+
+            // 进度条
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.28;
+            const ratio = clamp(timeLeft / total, 0, 1);
+            ctx.fillRect(x + 2, y + h - 4, (w - 4) * ratio, 2);
+            ctx.globalAlpha = 1;
+
+            ctx.save();
+            ctx.translate(x + 13, y + h / 2);
+            drawPowerIcon(kind, 0.62);
+            ctx.restore();
+
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(Math.ceil(timeLeft / 1000) + 's', x + 28, y + 14);
+            ctx.restore();
+        }
+
+        function drawHUD() {
+            // 得分
+            ctx.textAlign = 'right';
+            ctx.fillStyle = 'rgba(30,41,59,0.55)';
+            ctx.font = 'bold 12px "Courier New", monospace';
+            ctx.fillText('BEST ' + padScore(state.best), W - 16, 20);
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 26px "Courier New", monospace';
+            ctx.fillText(padScore(state.score), W - 16, 46);
+
+            // 状态图标
+            let y = 12;
+            if (dino.shieldTime > 0) {
+                drawStatusPill(12, y, 'shield', dino.shieldTime, 15000, '#22d3ee');
+                y += 26;
+            }
+            if (dino.weaponTime > 0) {
+                drawStatusPill(12, y, 'weapon', dino.weaponTime, 10000, '#fb923c');
+                y += 26;
+            }
+            if (dino.speedTime > 0) {
+                drawStatusPill(12, y, 'speed', dino.speedTime, 8000, '#facc15');
+                y += 26;
+            }
+
+            // 新手提示
+            if (state.hintTime > 0 && !state.gameOver && state.elapsed < 9000) {
+                ctx.globalAlpha = Math.min(1, state.hintTime / 800);
+                ctx.textAlign = 'center';
+                ctx.fillStyle = 'rgba(15,23,42,0.65)';
+                ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
+                ctx.fillText('空格 / 点击 跳跃 · 拾取护盾、武器、加速道具', W / 2, H - 14);
+                ctx.globalAlpha = 1;
+            }
+            ctx.textAlign = 'left';
+        }
+
+        function drawGameOver() {
+            const p = clamp((state.elapsed - state.gameOverAt) / 350, 0, 1);
+            ctx.fillStyle = 'rgba(15,23,42,' + (0.55 * p) + ')';
+            ctx.fillRect(0, 0, W, H);
+
+            if (p < 0.55) return;
+
+            const a = clamp((p - 0.55) / 0.45, 0, 1);
+            const bw = 380, bh = 196;
+            const bx = W / 2 - bw / 2;
+            const by = H / 2 - bh / 2;
+
+            ctx.save();
+            ctx.globalAlpha = a;
+            ctx.fillStyle = 'rgba(255,252,245,0.97)';
+            ctx.strokeStyle = 'rgba(15,23,42,0.25)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 16) : ctx.rect(bx, by, bw, bh);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+            ctx.fillText('游戏结束', W / 2, by + 38);
+
+            ctx.font = 'bold 30px "Courier New", monospace';
+            ctx.fillText(padScore(state.score), W / 2, by + 76);
+
+            ctx.font = '13px "Microsoft YaHei", sans-serif';
+            ctx.fillStyle = '#475569';
+            ctx.fillText('历史最高 ' + padScore(state.best) + (state.newBest ? '  ·  新纪录！' : ''), W / 2, by + 100);
+
+            ctx.fillText('击杀 ' + state.stats.kills + ' 只怪物  ·  拾取 ' + state.stats.powerups + ' 个道具', W / 2, by + 124);
+
+            const blink = Math.floor(state.elapsed / 500) % 2 === 0;
+            ctx.globalAlpha = a * (blink ? 1 : 0.35);
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
+            ctx.fillText('按 空格 / 点击 重新开始', W / 2, by + 166);
+            ctx.restore();
+            ctx.textAlign = 'left';
+            ctx.globalAlpha = 1;
+        }
+
+        function render(speedMul) {
+            ctx.clearRect(0, 0, W, H);
+
+            ctx.save();
+            if (state.shakeTime > 0) {
+                const k = state.shakeTime / 500;
+                ctx.translate((Math.random() - 0.5) * state.shakeMag * k, (Math.random() - 0.5) * state.shakeMag * k);
+            }
+
+            drawBackground(speedMul);
+            drawSpeedLines(speedMul);
+
+            for (const o of state.obstacles) drawObstacle(o);
+            for (const p of state.powerups) drawPowerUp(p);
+            for (const b of state.bullets) drawBullet(b);
+            drawDino();
+            drawParticles();
+            drawTexts();
+
+            ctx.restore();
+
+            drawHUD();
+            if (state.gameOver) drawGameOver();
+        }
+
+        function gameLoop(now) {
+            if (!lastTime) lastTime = now;
+            let dtMs = now - lastTime;
+            lastTime = now;
+            dtMs = clamp(dtMs, 0, 50);
+            lastDt = dtMs;
+
+            updateSpeedLines(dino.speedTime > 0 ? 1.7 : 1, dtMs);
+            const speedMul = update(dtMs);
+            render(speedMul);
 
             requestAnimationFrame(gameLoop);
         }
 
-        // ===================== 4. 事件监听 =====================
+        // ===================== 9. 事件监听 =====================
         function initAudio() {
+            unlockAudio();
             if (!audioInited) {
                 audios.bgm.load();
                 audios.hit.load();
                 audios.jump.load();
                 audioInited = true;
             }
-            if (audioInited && !dino.isDead && !finish) {
-                audios.bgm.play().catch(err => {});
+            if (audioInited && !dino.isDead && !state.gameOver) {
+                audios.bgm.play().catch(() => {});
             }
         }
 
-        function jumpAction() {
-            dino.jump();
+        function action() {
             initAudio();
+            if (state.gameOver) {
+                restartIfReady();
+                return;
+            }
+            dino.jump();
         }
 
         document.addEventListener('keydown', (e) => {
             if (e.code === 'Space') {
                 e.preventDefault();
-                jumpAction();
+                action();
             }
         });
 
         canvas.addEventListener('mousedown', (e) => {
             e.preventDefault();
-            jumpAction();
+            action();
         });
 
         canvas.addEventListener('touchstart', (e) => {
             e.preventDefault();
-            jumpAction();
+            action();
         }, { passive: false });
 
-        // ===================== 5. 启动游戏 =====================
+        // ===================== 10. 启动游戏 =====================
+        ctx.fillStyle = '#f7f3e8';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('加载中…', W / 2, H / 2);
+        ctx.textAlign = 'left';
+
         let loadedCount = 0;
         const totalImages = Object.keys(images).length;
         for (let key in images) {
             images[key].onload = () => {
                 loadedCount++;
-                if (loadedCount === totalImages) {
-                    requestAnimationFrame(gameLoop);
-                }
+                if (loadedCount === totalImages) requestAnimationFrame(gameLoop);
             };
-            images[key].onerror = (err) => {
-                console.error("图片加载失败：", key, images[key].src);
+            images[key].onerror = () => {
+                console.error('图片加载失败：', key, images[key].src);
                 loadedCount++;
                 if (loadedCount === totalImages) requestAnimationFrame(gameLoop);
             };
@@ -379,20 +1273,3 @@
     </script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
