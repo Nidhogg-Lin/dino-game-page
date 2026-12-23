@@ -2,7 +2,11 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#050b1f">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>奔跑吧！小猫鼠！</title>
 <style>
     * {
@@ -10,25 +14,205 @@
         padding: 0;
         box-sizing: border-box;
     }
-    body {
+    html, body {
+        width: 100%;
+        height: 100%;
         overflow: hidden;
-        background-color: #000;
+        background: #050b1f;
+        overscroll-behavior: none;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+    }
+    body {
+        position: fixed;
+        inset: 0;
         display: flex;
-        justify-content: center;
         align-items: center;
-        height: 100vh;
-        width: 100vw;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 42%, #12224a 0%, #060c1d 68%);
+        padding: 0;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    }
+    #touchLayer {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(14px, 3.5dvh, 34px);
+        z-index: 10;
+        cursor: pointer;
+    }
+    #stage {
+        position: relative;
+        width: min(100%, calc((100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 8 / 3));
+        aspect-ratio: 8 / 3;
+        border-radius: 4px;
+        overflow: hidden;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(148, 163, 184, 0.16);
+    }
+    @supports (height: 100dvh) {
+        #stage {
+            width: min(100%, calc((100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 8 / 3));
+        }
     }
     #gameCanvas {
+        display: block;
+        width: 100%;
+        height: 100%;
         border: none;
-        max-width: 100vw;
-        max-height: 100vh;
-        object-fit: contain;
+    }
+    #portraitCtl {
+        display: none;
+    }
+    @media (orientation: portrait) {
+        #portraitCtl {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+        #rotateTip {
+            font: 600 13px/1.4 "Microsoft YaHei", sans-serif;
+            letter-spacing: 0.5px;
+            color: #9fb3d9;
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+        }
+        #jumpPad {
+            width: 86px;
+            height: 86px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font: 700 20px/1 "Microsoft YaHei", sans-serif;
+            color: #e0f2fe;
+            background: radial-gradient(circle at 35% 30%, rgba(34, 211, 238, 0.34), rgba(15, 23, 42, 0.78) 72%);
+            border: 2px solid rgba(103, 232, 249, 0.55);
+            box-shadow: 0 0 0 9px rgba(34, 211, 238, 0.06), 0 12px 26px rgba(0, 0, 0, 0.45);
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+        }
+        #jumpPad.active {
+            transform: scale(0.92);
+            box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.12), 0 6px 16px rgba(0, 0, 0, 0.45);
+        }
+    }
+    .fxPanel {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(3, 8, 20, 0.55);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.28s ease, visibility 0.28s;
+    }
+    .fxPanel.show {
+        opacity: 1;
+        visibility: visible;
+    }
+    .panelCard {
+        width: min(86vw, 430px);
+        padding: 26px 22px 22px;
+        border-radius: 18px;
+        text-align: center;
+        background: linear-gradient(180deg, rgba(255, 252, 245, 0.98), rgba(246, 240, 226, 0.98));
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+        transform: translateY(10px) scale(0.97);
+        transition: transform 0.3s ease;
+    }
+    .fxPanel.show .panelCard {
+        transform: none;
+    }
+    .panelCard h1 {
+        font: 700 clamp(22px, 5.6vw, 30px)/1.25 "Microsoft YaHei", sans-serif;
+        color: #0f172a;
+        letter-spacing: 1px;
+    }
+    .panelCard .bigScore {
+        margin-top: 6px;
+        font: 700 clamp(34px, 9vw, 46px)/1.15 "Courier New", monospace;
+        color: #0f172a;
+        letter-spacing: 2px;
+    }
+    .panelCard .sub {
+        margin-top: 9px;
+        font: 14px/1.7 "Microsoft YaHei", sans-serif;
+        color: #475569;
+    }
+    .panelCard .newBest {
+        color: #c2410c;
+        font-weight: 700;
+    }
+    .panelCard .cta {
+        margin-top: 18px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 11px 26px;
+        border-radius: 999px;
+        background: #0f172a;
+        color: #f8fafc;
+        font: 700 15px/1 "Microsoft YaHei", sans-serif;
+        letter-spacing: 1px;
+        animation: ctaPulse 1.6s ease-in-out infinite;
+    }
+    @keyframes ctaPulse {
+        50% { transform: scale(1.045); opacity: 0.82; }
+    }
+    .panelCard .hintSmall {
+        margin-top: 14px;
+        font: 12px/1.6 "Microsoft YaHei", sans-serif;
+        color: #64748b;
+    }
+    @media (max-height: 430px) {
+        .fxPanel { padding: 10px; }
+        .panelCard { width: min(76vw, 420px); padding: 14px 18px 12px; }
+        .panelCard h1 { font-size: 20px; }
+        .panelCard .bigScore { font-size: 30px; margin-top: 2px; }
+        .panelCard .sub { margin-top: 4px; font-size: 12px; line-height: 1.5; }
+        .panelCard .cta { margin-top: 10px; padding: 8px 20px; font-size: 13px; }
+        .panelCard .hintSmall { margin-top: 8px; font-size: 11px; }
     }
 </style>
 </head>
 <body>
-    <canvas id="gameCanvas" width="800" height="300"></canvas>
+<div id="touchLayer">
+    <div id="stage">
+        <canvas id="gameCanvas" width="800" height="300"></canvas>
+    </div>
+    <div id="portraitCtl">
+        <div id="rotateTip">横屏视野更佳</div>
+        <div id="jumpPad">跳</div>
+    </div>
+    <div id="startPanel" class="fxPanel show">
+        <div class="panelCard">
+            <h1>奔跑吧！小猫鼠！</h1>
+            <p class="sub">跳上空中平台，躲开尖刺和怪物<br>收集护盾、武器与加速道具</p>
+            <div class="cta">点击开始</div>
+            <div class="hintSmall" id="startHint">空格 / 点击 跳跃</div>
+        </div>
+    </div>
+    <div id="overPanel" class="fxPanel">
+        <div class="panelCard">
+            <h1>游戏结束</h1>
+            <div class="bigScore" id="overScore">000000</div>
+            <p class="sub" id="overBest">历史最高 000000</p>
+            <p class="sub" id="overStats">击杀 0 只怪物 · 拾取 0 个道具</p>
+            <div class="cta">点击重新开始</div>
+        </div>
+    </div>
+</div>
 
     <script>
         // ===================== 1. 预加载游戏图片和音频 =====================
@@ -49,6 +233,10 @@
         audios.bgm.volume = 0.4;
         audios.hit.volume = 0.6;
         audios.jump.volume = 0.6;
+        // 手机上不要一打开页面就下载 20MB 的背景音乐，等第一次点击再加载
+        audios.bgm.preload = 'none';
+        audios.hit.preload = 'none';
+        audios.jump.preload = 'none';
         let audioInited = false;
 
         images.bg.src = "./image/背景.png";
@@ -70,6 +258,33 @@
         const W = canvas.width;
         const H = canvas.height;
         const GROUND_Y = 205;
+
+        const touchLayer = document.getElementById('touchLayer') || canvas;
+        const jumpPad = document.getElementById('jumpPad');
+        const startPanel = document.getElementById('startPanel');
+        const overPanel = document.getElementById('overPanel');
+        const startHint = document.getElementById('startHint');
+        const overScore = document.getElementById('overScore');
+        const overBest = document.getElementById('overBest');
+        const overStats = document.getElementById('overStats');
+        const IS_TOUCH = (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
+                         (typeof window !== 'undefined' && 'ontouchstart' in window);
+
+        function setPanelVisible(panel, visible) {
+            if (panel && panel.classList) panel.classList.toggle('show', !!visible);
+        }
+
+        let padTimer = null;
+        function flashPad() {
+            if (!jumpPad || !jumpPad.classList) return;
+            jumpPad.classList.add('active');
+            if (padTimer) clearTimeout(padTimer);
+            padTimer = setTimeout(() => jumpPad.classList.remove('active'), 110);
+        }
+
+        if (startHint) {
+            startHint.textContent = IS_TOUCH ? '点按屏幕跳跃 · 横屏视野更佳' : '空格 / 点击 跳跃';
+        }
 
         const rand = (a, b) => a + Math.random() * (b - a);
         const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -121,6 +336,7 @@
             shoot() { beep(1200, 0.07, 'sawtooth', 0.035, 320); },
             kill() { beep(180, 0.18, 'sawtooth', 0.06, 60); },
             shieldBreak() { beep(520, 0.28, 'triangle', 0.09, 90); },
+            land() { beep(150, 0.08, 'sine', 0.05, 90); },
             death() { beep(220, 0.5, 'sawtooth', 0.09, 40); }
         };
 
@@ -267,20 +483,66 @@
                 this.fireTimer = 0;       // 自动开火计时
                 this.trail = [];          // 加速残影
                 this.trailTimer = 0;
+
+                // 空中平台状态
+                this.supportPlatform = null; // 当前站立的平台
+                this.platformGrace = 0;      // 刚落到平台上的安全保护时间
+            }
+
+            findLanding(prevFeet) {
+                let best = null;
+                const newFeet = this.y + 77;
+                for (const p of state.platforms) {
+                    if (p.removed || !p.isUnderfoot(this, 10)) continue;
+                    // 只在下落且本帧脚底越过平台顶面时落地
+                    if (prevFeet <= p.y + 2 && newFeet >= p.y) {
+                        if (!best || p.y < best.y) best = p;
+                    }
+                }
+                return best;
             }
 
             update(dtFrames, dtMs) {
                 if (!this.isDead) {
                     this.step(dtMs);
+                    const prevFeet = this.y + 77;
+
                     if (this.jumpState) {
                         this.y += this.jumpValue * dtFrames;
                         this.jumpValue += 0.7 * dtFrames;
-                        if (this.y >= this.LOWEST_Y) {
+
+                        if (this.jumpValue > 0) {
+                            const landed = this.findLanding(prevFeet);
+                            if (landed) {
+                                this.y = landed.y - 77;
+                                this.jumpState = false;
+                                this.jumpValue = 0;
+                                this.supportPlatform = landed;
+                                this.platformGrace = 800;
+                                addParticles(this.x + 42, landed.y - 3, '#fde68a', 9, 3.2, 420, 2);
+                                addParticles(this.x + 56, landed.y - 3, '#cbd5e1', 6, 2.6, 360, 2);
+                                sfx.land();
+                            }
+                        }
+
+                        if (this.jumpState && this.y >= this.LOWEST_Y) {
                             this.y = this.LOWEST_Y;
                             this.jumpState = false;
                             this.jumpValue = 0;
+                            this.supportPlatform = null;
+                        }
+                    } else if (this.supportPlatform) {
+                        const p = this.supportPlatform;
+                        if (p.removed || !p.isUnderfoot(this, 12)) {
+                            this.supportPlatform = null;
+                            this.jumpState = true;
+                            this.jumpValue = 0;
+                        } else {
+                            this.y = p.y - 77;
                         }
                     }
+
+                    this.platformGrace = Math.max(0, this.platformGrace - dtMs);
                     this.shieldTime = Math.max(0, this.shieldTime - dtMs);
                     this.weaponTime = Math.max(0, this.weaponTime - dtMs);
                     this.speedTime = Math.max(0, this.speedTime - dtMs);
@@ -300,16 +562,26 @@
                     } else {
                         this.trail.length = 0;
                     }
-                } else if (this.y < this.LOWEST_Y) {
-                    this.y += 4 * dtFrames;
-                    if (this.y > this.LOWEST_Y) this.y = this.LOWEST_Y;
+                } else {
+                    // 死亡后落到当前支撑面；平台移走后继续落到地面
+                    let floor = this.LOWEST_Y;
+                    if (this.supportPlatform && !this.supportPlatform.removed &&
+                        this.supportPlatform.x + this.supportPlatform.w > this.x + 42) {
+                        floor = this.supportPlatform.y - 77;
+                    }
+                    if (this.y < floor) {
+                        this.y = Math.min(floor, this.y + 4 * dtFrames);
+                    }
                 }
             }
 
             jump() {
                 if (!this.jumpState && !this.isDead) {
+                    const onPlatform = !!this.supportPlatform;
+                    this.supportPlatform = null;
                     this.jumpState = true;
-                    this.jumpValue = -15;
+                    // 站在平台上时力度小一些，避免跳出画面
+                    this.jumpValue = onPlatform ? -9.5 : -15;
                     if (audioInited) {
                         audios.jump.currentTime = 0;
                         audios.jump.play().catch(() => {});
@@ -447,6 +719,120 @@
             }
         }
 
+        // ===================== 空中平台 =====================
+        class PlatformSpike {
+            constructor(platform, dx, w) {
+                this.platform = platform;
+                this.dx = dx;
+                this.w = w;
+                this.h = 15;
+            }
+            getBounds() {
+                return {
+                    x: this.platform.x + this.dx + 3,
+                    y: this.platform.y - this.h + 2,
+                    w: this.w - 6,
+                    h: this.h - 2
+                };
+            }
+            boom() {}
+            isAshType() { return false; }
+        }
+
+        class PlatformEnemy {
+            constructor(platform, minDx, maxDx) {
+                this.platform = platform;
+                this.dx = rand(minDx, maxDx);
+                this.minDx = minDx;
+                this.maxDx = maxDx;
+                this.dir = Math.random() < 0.5 ? -1 : 1;
+                this.hp = 1;
+                this.maxHp = 1;
+                this.points = 70;
+                this.isBoom = false;
+                this.boomTimer = 0;
+                this.boomCx = 0;
+                this.boomCy = 0;
+                this.legPhase = rand(0, 200);
+            }
+            update(dtFrames, dtMs) {
+                if (this.isBoom) {
+                    this.boomTimer += dtMs;
+                    return this.boomTimer < 420;
+                }
+                this.dx += this.dir * 0.55 * dtFrames;
+                if (this.dx <= this.minDx) { this.dx = this.minDx; this.dir = 1; }
+                if (this.dx >= this.maxDx) { this.dx = this.maxDx; this.dir = -1; }
+                this.legPhase += dtMs;
+                return true;
+            }
+            hit(damage) {
+                if (this.isBoom) return false;
+                this.hp -= damage;
+                if (this.hp <= 0) { this.boom(); return true; }
+                return false;
+            }
+            boom() {
+                if (!this.isBoom) {
+                    const b = this.getBounds();
+                    this.boomCx = b.x + b.w / 2;
+                    this.boomCy = b.y + b.h / 2;
+                    this.isBoom = true;
+                    this.boomTimer = 0;
+                }
+            }
+            isAshType() { return true; }
+            getBounds() {
+                return {
+                    x: this.platform.x + this.dx + 3,
+                    y: this.platform.y - 16,
+                    w: 26,
+                    h: 16
+                };
+            }
+            getDrawPos() {
+                return { x: this.platform.x + this.dx, y: this.platform.y - 18 };
+            }
+        }
+
+        class Platform {
+            constructor() {
+                this.w = rand(230, 310);
+                this.y = Math.random() < 0.55 ? 150 : 168;
+                this.x = W + 40;
+                this.h = 18;
+                this.speed = 3;
+                this.safeW = 150;  // 左侧安全落地区，不生成危险物
+                this.spikes = [];
+                this.enemies = [];
+                this.removed = false;
+                this.seed = rand(0, Math.PI * 2);
+
+                if (Math.random() < 0.64) {
+                    const sw = rand(28, 42);
+                    const maxDx = Math.max(this.safeW + 8, this.w - sw - 18);
+                    const dx = rand(this.safeW + 8, maxDx);
+                    this.spikes.push(new PlatformSpike(this, dx, sw));
+                } else {
+                    this.enemies.push(new PlatformEnemy(this, this.safeW + 12, this.w - 36));
+                }
+            }
+            update(dtMs, speedMul) {
+                this.x -= this.speed * speedMul * dtMs / 16.667;
+                for (let i = this.enemies.length - 1; i >= 0; i--) {
+                    if (!this.enemies[i].update(dtMs / 16.667, dtMs)) this.enemies.splice(i, 1);
+                }
+                if (this.x + this.w < -60) this.removed = true;
+                return !this.removed;
+            }
+            isUnderfoot(dino, minOverlap) {
+                const fx = dino.x + 30;
+                const fw = 29;
+                const overlap = Math.min(fx + fw, this.x + this.w) - Math.max(fx, this.x);
+                return overlap >= (minOverlap || 12);
+            }
+        }
+
         class PowerUp {
             constructor(kind) {
                 this.kind = kind;
@@ -555,6 +941,7 @@
         // ===================== 6. 游戏状态 =====================
         let dino = new Dinosaur();
         const state = {
+            started: false,
             score: 0,
             best: 0,
             elapsed: 0,
@@ -563,12 +950,15 @@
             gameOverAt: 0,
             newBest: false,
             obstacles: [],
+            platforms: [],
             powerups: [],
             bullets: [],
             particles: [],
             texts: [],
             spawnTimer: 0,
             nextSpawn: 1500,
+            platformTimer: 0,
+            nextPlatform: 2200,
             powerTimer: 0,
             nextPower: 5000,
             shakeTime: 0,
@@ -591,7 +981,32 @@
             });
         }
 
+        let overTimer = null;
+
+        function hideOverPanel() {
+            if (overTimer) { clearTimeout(overTimer); overTimer = null; }
+            setPanelVisible(overPanel, false);
+        }
+
+        function showOverPanel() {
+            if (overTimer) clearTimeout(overTimer);
+            if (overScore) overScore.textContent = padScore(state.score);
+            if (overBest) {
+                overBest.innerHTML = '历史最高 ' + padScore(state.best) +
+                    (state.newBest ? ' <span class="newBest">· 新纪录！</span>' : '');
+            }
+            if (overStats) {
+                overStats.textContent = '击杀 ' + state.stats.kills + ' 只怪物 · 拾取 ' +
+                    state.stats.powerups + ' 个道具';
+            }
+            overTimer = setTimeout(() => {
+                overTimer = null;
+                if (state.gameOver) setPanelVisible(overPanel, true);
+            }, 350);
+        }
+
         function resetGame() {
+            hideOverPanel();
             dino = new Dinosaur();
             state.score = 0;
             state.elapsed = 0;
@@ -600,12 +1015,15 @@
             state.gameOverAt = 0;
             state.newBest = false;
             state.obstacles.length = 0;
+            state.platforms.length = 0;
             state.powerups.length = 0;
             state.bullets.length = 0;
             state.particles.length = 0;
             state.texts.length = 0;
             state.spawnTimer = 0;
             state.nextSpawn = 1600;
+            state.platformTimer = 0;
+            state.nextPlatform = 3200;
             state.powerTimer = 0;
             state.nextPower = 4500;
             state.shakeTime = 0;
@@ -645,8 +1063,17 @@
         }
 
         function spawnObstacle() {
-            const type = pickObstacleType();
+            let type = pickObstacleType();
+            // 平台在场时不再刷飞行怪，避免和平台上的角色碰撞显得突兀
+            if (type === 4 && state.platforms.length > 0) {
+                type = Math.random() < 0.5 ? 1 : 5;
+            }
             state.obstacles.push(new Obstacle(type));
+        }
+
+        function spawnPlatform() {
+            if (state.platforms.length >= 2) return;
+            state.platforms.push(new Platform());
         }
 
         function spawnPowerUp() {
@@ -705,6 +1132,7 @@
                 audios.hit.play().catch(() => {});
             }
             sfx.death();
+            showOverPanel();
             if (o.isAshType()) {
                 o.boom();
                 dino.dieAsh();
@@ -733,6 +1161,8 @@
             const speedMul = dino.speedTime > 0 ? 1.7 : 1;
             const moveMul = state.gameOver ? 0 : speedMul;
 
+            if (!state.started) return speedMul;
+
             if (!state.gameOver) {
                 // 背景速度由加速道具放大
                 const bgSpeed = 3 * speedMul;
@@ -744,6 +1174,14 @@
                     const difficulty = 1 + Math.min(0.35, state.elapsed / 240000);
                     state.nextSpawn = rand(1500, 2300) / difficulty;
                     if (state.obstacles.length < 4) spawnObstacle();
+                }
+
+                // 空中平台生成
+                state.platformTimer += dtMs;
+                if (state.platformTimer >= state.nextPlatform) {
+                    state.platformTimer = 0;
+                    state.nextPlatform = rand(6000, 9500);
+                    spawnPlatform();
                 }
 
                 // 道具生成
@@ -776,7 +1214,38 @@
                 }
             }
 
+            // 平台先移动，角色再判断能否落地 / 是否还站得住
+            for (let i = state.platforms.length - 1; i >= 0; i--) {
+                const p = state.platforms[i];
+                if (!p.update(dtMs, moveMul)) {
+                    if (dino.supportPlatform === p) {
+                        dino.supportPlatform = null;
+                        if (!dino.isDead) { dino.jumpState = true; dino.jumpValue = 0; }
+                    }
+                    state.platforms.splice(i, 1);
+                }
+            }
+
             dino.update(dtFrames, dtMs);
+
+            // 平台危险物碰撞：落地后的保护期内完全免疫，绝不会刚跳上去就受伤
+            if (!state.gameOver && !dino.isDead && dino.supportPlatform && dino.platformGrace <= 0) {
+                const p = dino.supportPlatform;
+                const foot = dino.getFootBounds();
+                const head = dino.getHeadBounds();
+                let hazard = null;
+                for (const s of p.spikes) {
+                    if (checkCollision(foot, s.getBounds())) { hazard = s; break; }
+                }
+                if (!hazard) {
+                    for (const e of p.enemies) {
+                        if (e.isBoom) continue;
+                        const b = e.getBounds();
+                        if (checkCollision(foot, b) || checkCollision(head, b)) { hazard = e; break; }
+                    }
+                }
+                if (hazard) hitDino(hazard);
+            }
 
             // 障碍更新与碰撞
             for (let i = state.obstacles.length - 1; i >= 0; i--) {
@@ -809,13 +1278,19 @@
                 }
             }
 
-            // 子弹更新与命中
+            // 子弹更新与命中（地面障碍 + 平台上的巡逻怪）
+            const targets = state.obstacles.slice();
+            for (const p of state.platforms) {
+                for (const e of p.enemies) {
+                    if (!e.isBoom) targets.push(e);
+                }
+            }
             for (let i = state.bullets.length - 1; i >= 0; i--) {
                 const b = state.bullets[i];
-                b.update(dtFrames, dtMs, state.obstacles);
+                b.update(dtFrames, dtMs, targets);
                 if (!b.dead) {
-                    for (let j = 0; j < state.obstacles.length; j++) {
-                        const o = state.obstacles[j];
+                    for (let j = 0; j < targets.length; j++) {
+                        const o = targets[j];
                         if (o.isBoom) continue;
                         const ob = o.getBounds();
                         if (circleRectCollision(b.x, b.y, 6, ob)) {
@@ -826,7 +1301,7 @@
                                 const ob2 = o.getBounds();
                                 addParticles(ob2.x + ob2.w / 2, ob2.y + ob2.h / 2, '#f97316', 18, 6, 700, 3);
                                 addScore(o.points);
-                                addText(o.x + 10, o.y - 6, '+' + o.points, '#ea580c');
+                                addText(ob2.x + ob2.w / 2, ob2.y - 8, '+' + o.points, '#ea580c');
                                 state.stats.kills++;
                                 sfx.kill();
                                 state.shakeTime = Math.max(state.shakeTime, 150);
@@ -972,6 +1447,117 @@
             }
         }
 
+        function drawPlatform(p) {
+            const x = p.x, y = p.y, w = p.w, h = p.h;
+
+            // 地面投影
+            ctx.save();
+            ctx.globalAlpha = 0.16;
+            ctx.fillStyle = '#020617';
+            ctx.beginPath();
+            ctx.ellipse(x + w / 2, 288, w * 0.32, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // 底部悬挂的岩石
+            ctx.fillStyle = '#26303f';
+            for (let i = 0; i < 5; i++) {
+                const bx = x + w * (0.14 + i * 0.17) + Math.sin(p.seed + i * 1.7) * 7;
+                const bh = 6 + ((i * 13 + Math.floor(p.seed * 7)) % 11);
+                ctx.beginPath();
+                ctx.moveTo(bx - 12, y + h - 3);
+                ctx.lineTo(bx, y + h + bh);
+                ctx.lineTo(bx + 12, y + h - 3);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // 主体
+            const g = ctx.createLinearGradient(0, y, 0, y + h);
+            g.addColorStop(0, '#8b93a1');
+            g.addColorStop(0.45, '#5a6575');
+            g.addColorStop(1, '#333f50');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(x, y, w, h, 7);
+            else ctx.rect(x, y, w, h);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // 顶部沙土层 + 高光
+            ctx.fillStyle = '#e0c893';
+            ctx.fillRect(x + 1, y - 1, w - 2, 6);
+            ctx.fillStyle = '#fff1c9';
+            ctx.fillRect(x + 2, y - 1, w - 4, 2);
+
+            // 左侧安全落地区微光（这里不会生成危险物）
+            const safeW = Math.min(p.safeW, w - 30);
+            const sg = ctx.createLinearGradient(0, y - 2, 0, y + 38);
+            sg.addColorStop(0, 'rgba(74, 222, 128, 0.36)');
+            sg.addColorStop(1, 'rgba(74, 222, 128, 0)');
+            ctx.fillStyle = sg;
+            ctx.fillRect(x + 2, y - 2, safeW, 40);
+
+            // 岩石裂纹
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.38)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < 3; i++) {
+                const cx = x + w * (0.28 + i * 0.22);
+                ctx.beginPath();
+                ctx.moveTo(cx, y + 5);
+                ctx.lineTo(cx + 6, y + 10);
+                ctx.lineTo(cx + 3, y + 15);
+                ctx.stroke();
+            }
+
+            for (const s of p.spikes) drawPlatformSpike(p, s);
+            for (const e of p.enemies) drawPlatformEnemy(e);
+        }
+
+        function drawPlatformSpike(p, s) {
+            const baseY = p.y + 1;
+            const sx = p.x + s.dx;
+            const count = Math.max(2, Math.round(s.w / 13));
+            const stepW = s.w / count;
+            for (let i = 0; i < count; i++) {
+                const bx = sx + i * stepW;
+                const hh = s.h - (i % 2 === 0 ? 0 : 3);
+                ctx.fillStyle = '#94a3b8';
+                ctx.beginPath();
+                ctx.moveTo(bx, baseY);
+                ctx.lineTo(bx + stepW / 2, baseY - hh);
+                ctx.lineTo(bx + stepW, baseY);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#e2e8f0';
+                ctx.beginPath();
+                ctx.moveTo(bx + stepW / 2, baseY - hh);
+                ctx.lineTo(bx + stepW * 0.24, baseY);
+                ctx.lineTo(bx + stepW * 0.42, baseY);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#ef4444';
+                ctx.fillRect(bx + 1, baseY - 2, stepW - 2, 2);
+            }
+        }
+
+        function drawPlatformEnemy(e) {
+            if (e.isBoom) {
+                const pr = Math.min(1, e.boomTimer / 420);
+                const sz = 1 + pr * 0.9;
+                ctx.save();
+                ctx.globalAlpha = 1 - pr;
+                ctx.drawImage(images.boom, e.boomCx - 17.5 * sz, e.boomCy - 17.5 * sz, 35 * sz, 35 * sz);
+                ctx.restore();
+                return;
+            }
+            const pos = e.getDrawPos();
+            const frame = Math.floor(e.legPhase / 110) % 2;
+            drawPixelSprite('crawler', pos.x, pos.y, 2, frame);
+        }
+
         function drawPowerUp(p) {
             const colors = p.getColors();
             ctx.save();
@@ -1086,15 +1672,23 @@
         }
 
         function drawHUD() {
-            // 得分
-            ctx.textAlign = 'right';
-            ctx.fillStyle = 'rgba(30,41,59,0.55)';
-            ctx.font = 'bold 12px "Courier New", monospace';
-            ctx.fillText('BEST ' + padScore(state.best), W - 16, 20);
+            // 得分底板，避免在深色夜空上看不清
+            ctx.save();
+            ctx.fillStyle = 'rgba(8, 15, 35, 0.42)';
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(W - 162, 8, 148, 48, 12);
+            else ctx.rect(W - 162, 8, 148, 48);
+            ctx.fill();
+            ctx.restore();
 
-            ctx.fillStyle = '#0f172a';
+            ctx.textAlign = 'right';
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
+            ctx.font = 'bold 12px "Courier New", monospace';
+            ctx.fillText('BEST ' + padScore(state.best), W - 24, 24);
+
+            ctx.fillStyle = '#f8fafc';
             ctx.font = 'bold 26px "Courier New", monospace';
-            ctx.fillText(padScore(state.score), W - 16, 46);
+            ctx.fillText(padScore(state.score), W - 22, 48);
 
             // 状态图标
             let y = 12;
@@ -1111,62 +1705,16 @@
                 y += 26;
             }
 
-            // 新手提示
-            if (state.hintTime > 0 && !state.gameOver && state.elapsed < 9000) {
+            // 新手提示（手机端有「跳」按钮，不再占用画面）
+            if (!IS_TOUCH && state.started && state.hintTime > 0 && !state.gameOver && state.elapsed < 9000) {
                 ctx.globalAlpha = Math.min(1, state.hintTime / 800);
                 ctx.textAlign = 'center';
                 ctx.fillStyle = 'rgba(15,23,42,0.65)';
                 ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
-                ctx.fillText('空格 / 点击 跳跃 · 拾取护盾、武器、加速道具', W / 2, H - 14);
+                ctx.fillText('空格 / 点击 跳跃 · 跳上平台 · 收集道具', W / 2, H - 14);
                 ctx.globalAlpha = 1;
             }
             ctx.textAlign = 'left';
-        }
-
-        function drawGameOver() {
-            const p = clamp((state.elapsed - state.gameOverAt) / 350, 0, 1);
-            ctx.fillStyle = 'rgba(15,23,42,' + (0.55 * p) + ')';
-            ctx.fillRect(0, 0, W, H);
-
-            if (p < 0.55) return;
-
-            const a = clamp((p - 0.55) / 0.45, 0, 1);
-            const bw = 380, bh = 196;
-            const bx = W / 2 - bw / 2;
-            const by = H / 2 - bh / 2;
-
-            ctx.save();
-            ctx.globalAlpha = a;
-            ctx.fillStyle = 'rgba(255,252,245,0.97)';
-            ctx.strokeStyle = 'rgba(15,23,42,0.25)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 16) : ctx.rect(bx, by, bw, bh);
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.textAlign = 'center';
-            ctx.fillStyle = '#0f172a';
-            ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
-            ctx.fillText('游戏结束', W / 2, by + 38);
-
-            ctx.font = 'bold 30px "Courier New", monospace';
-            ctx.fillText(padScore(state.score), W / 2, by + 76);
-
-            ctx.font = '13px "Microsoft YaHei", sans-serif';
-            ctx.fillStyle = '#475569';
-            ctx.fillText('历史最高 ' + padScore(state.best) + (state.newBest ? '  ·  新纪录！' : ''), W / 2, by + 100);
-
-            ctx.fillText('击杀 ' + state.stats.kills + ' 只怪物  ·  拾取 ' + state.stats.powerups + ' 个道具', W / 2, by + 124);
-
-            const blink = Math.floor(state.elapsed / 500) % 2 === 0;
-            ctx.globalAlpha = a * (blink ? 1 : 0.35);
-            ctx.fillStyle = '#0f172a';
-            ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
-            ctx.fillText('按 空格 / 点击 重新开始', W / 2, by + 166);
-            ctx.restore();
-            ctx.textAlign = 'left';
-            ctx.globalAlpha = 1;
         }
 
         function render(speedMul) {
@@ -1181,6 +1729,7 @@
             drawBackground(speedMul);
             drawSpeedLines(speedMul);
 
+            for (const p of state.platforms) drawPlatform(p);
             for (const o of state.obstacles) drawObstacle(o);
             for (const p of state.powerups) drawPowerUp(p);
             for (const b of state.bullets) drawBullet(b);
@@ -1191,7 +1740,6 @@
             ctx.restore();
 
             drawHUD();
-            if (state.gameOver) drawGameOver();
         }
 
         function gameLoop(now) {
@@ -1223,6 +1771,14 @@
         }
 
         function action() {
+            flashPad();
+            if (!state.started) {
+                state.started = true;
+                state.hintTime = 5000;
+                setPanelVisible(startPanel, false);
+                initAudio();
+                return;
+            }
             initAudio();
             if (state.gameOver) {
                 restartIfReady();
@@ -1232,21 +1788,38 @@
         }
 
         document.addEventListener('keydown', (e) => {
-            if (e.code === 'Space') {
+            if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
                 e.preventDefault();
                 action();
             }
         });
 
-        canvas.addEventListener('mousedown', (e) => {
+        touchLayer.addEventListener('mousedown', (e) => {
             e.preventDefault();
             action();
         });
 
-        canvas.addEventListener('touchstart', (e) => {
+        touchLayer.addEventListener('touchstart', (e) => {
             e.preventDefault();
             action();
         }, { passive: false });
+
+        document.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (typeof document.hidden === 'undefined') return;
+            if (document.hidden) {
+                audios.bgm.pause();
+            } else if (state.started && !state.gameOver && !dino.isDead && audioInited) {
+                audios.bgm.play().catch(() => {});
+            }
+        });
 
         // ===================== 10. 启动游戏 =====================
         ctx.fillStyle = '#f7f3e8';
